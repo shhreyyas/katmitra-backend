@@ -1,12 +1,13 @@
 const prisma = require("../config/prisma");
 const { errorResponse } = require("../utils/response");
+const requireVerifiedEmail = require("./requireVerifiedEmail");
 
 /**
  * Resolves business context for the request.
  * - If `x-business-id` is sent, it is used (for future multi-business support).
  * - Otherwise the user's single business is used from the JWT `businessId` claim or DB (`User.businessId`).
  */
-module.exports = async (req, res, next) => {
+const resolveBusinessContext = async (req, res, next) => {
   const userId = req.user?.userId;
   const headerRaw = req.headers["x-business-id"];
 
@@ -90,3 +91,6 @@ module.exports = async (req, res, next) => {
     return errorResponse(res, "Server error", 500, "SERVER_ERROR");
   }
 };
+
+module.exports = (req, res, next) =>
+  requireVerifiedEmail(req, res, () => resolveBusinessContext(req, res, next));

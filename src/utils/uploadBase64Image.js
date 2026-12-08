@@ -9,6 +9,27 @@ const ALLOWED_MIME = new Map([
   ["image/webp", "webp"],
 ]);
 
+/** Identifies JPEG, PNG and WebP by their file signatures. */
+function detectImageType(buffer) {
+  if (buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) {
+    return { mime: "image/jpeg", ext: "jpg" };
+  }
+  if (
+    buffer.length >= 8 &&
+    buffer.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))
+  ) {
+    return { mime: "image/png", ext: "png" };
+  }
+  if (
+    buffer.length >= 12 &&
+    buffer.toString("ascii", 0, 4) === "RIFF" &&
+    buffer.toString("ascii", 8, 12) === "WEBP"
+  ) {
+    return { mime: "image/webp", ext: "webp" };
+  }
+  return null;
+}
+
 function stripDataUrlBase64(raw) {
   if (typeof raw !== "string") return raw;
   const m = /^data:image\/[\w+.-]+;base64,(.+)$/i.exec(raw.trim());
@@ -54,7 +75,18 @@ async function uploadBase64ToBucket({ bucket, base64, mime: mimeRaw, logLabel })
     return { ok: false, message: "Image must be 5MB or smaller", code: "VALIDATION_ERROR" };
   }
 
-  const fileName = `${crypto.randomUUID()}.${ext}`;
+  // Trust the bytes, not the declared mime: store under the type the file really is.
+  const detected = detectImageType(buffer);
+  if (!detected) {
+    return {
+      ok: false,
+      message: "Only JPEG, PNG, or WebP images are allowed",
+      code: "VALIDATION_ERROR",
+    };
+  }
+  mime = detected.mime;
+
+  const fileName = `${crypto.randomUUID()}.${detected.ext}`;
 
   const { error } = await supabase.storage.from(bucket).upload(fileName, buffer, {
     contentType: mime,
@@ -72,5 +104,6 @@ async function uploadBase64ToBucket({ bucket, base64, mime: mimeRaw, logLabel })
 
 module.exports = {
   uploadBase64ToBucket,
+  detectImageType,
   stripDataUrlBase64,
 };

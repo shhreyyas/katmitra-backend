@@ -7,6 +7,16 @@
  * directly to the user; add entries here as more get localized.
  */
 const MESSAGES = {
+  "auth.emailNotVerified": {
+    en: "Please verify your email. Sign in again to get a new code.",
+    hi: "कृपया अपना ईमेल सत्यापित करें। नया कोड पाने के लिए फिर से साइन इन करें।",
+    gu: "કૃપા કરીને તમારો ઈમેલ ચકાસો. નવો કોડ મેળવવા માટે ફરીથી સાઇન ઇન કરો.",
+  },
+  "auth.rateLimited": {
+    en: "Too many attempts. Please wait a few minutes and try again.",
+    hi: "बहुत अधिक प्रयास। कृपया कुछ मिनट रुककर फिर से प्रयास करें।",
+    gu: "ઘણા બધા પ્રયાસો. કૃપા કરીને થોડી મિનિટ રાહ જોઈને ફરી પ્રયાસ કરો.",
+  },
   "common.serverError": {
     en: "Server error",
     hi: "सर्वर त्रुटि",

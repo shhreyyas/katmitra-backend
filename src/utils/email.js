@@ -293,12 +293,31 @@ exports.sendBookingConfirmationEmail = async (toEmail, opts) => {
 /**
  * @param {{ toEmail: string, inquiry: { email?: string|null, customerName: string, phone: string, businessName: string, address?: string|null, description?: string|null, createdAt?: Date|string } }} payload
  */
-exports.sendContactInquiryEmail = async ({ toEmail, inquiry }) => {
+
+const escapeHtml = (value) =>
+  String(value)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+
+/** Contact-form fields come from the public form, so escape them before they go into HTML. */
+const escapeInquiry = (inquiry) => {
+  const out = { ...inquiry };
+  for (const key of ["customerName", "businessName", "phone", "email", "address", "description"]) {
+    if (typeof out[key] === "string") out[key] = escapeHtml(out[key]);
+  }
+  return out;
+};
+
+exports.sendContactInquiryEmail = async ({ toEmail, inquiry: rawInquiry }) => {
+  const inquiry = escapeInquiry(rawInquiry);
   const submittedAt = inquiry.createdAt
     ? new Date(inquiry.createdAt).toLocaleString("en-IN", { dateStyle: "long", timeStyle: "short" })
     : new Date().toLocaleString("en-IN", { dateStyle: "long", timeStyle: "short" });
 
-  const subject = `New Inquiry from ${inquiry.customerName} — Katmitra`;
+  const subject = `New Inquiry from ${String(rawInquiry.customerName).replace(/[\r\n]+/g, " ")} — Katmitra`;
   const html = `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -401,7 +420,8 @@ exports.sendContactInquiryEmail = async ({ toEmail, inquiry }) => {
  *
  * @param {{ toEmail: string, inquiry: { customerName: string, businessName: string, phone: string } }} payload
  */
-exports.sendContactConfirmationEmail = async ({ toEmail, inquiry }) => {
+exports.sendContactConfirmationEmail = async ({ toEmail, inquiry: rawInquiry }) => {
+  const inquiry = escapeInquiry(rawInquiry);
   const subject = `We received your inquiry — Katmitra`;
 
   const html = `<!DOCTYPE html>

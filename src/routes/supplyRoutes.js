@@ -1,6 +1,7 @@
 const express = require("express");
 const router = express.Router();
 const authMiddleware = require("../middleware/authMiddleware");
+const adminMiddleware = require("../middleware/adminMiddleware");
 const businessContextMiddleware = require("../middleware/businessContextMiddleware");
 const {
   createSupplyItem,
@@ -76,19 +77,19 @@ router.get(
 router.post(
   "/v1/supplyUnits",
   authMiddleware,
-  businessContextMiddleware,
+  adminMiddleware,
   createSupplyUnit,
 );
 router.patch(
   "/v1/supplyUnits/:id",
   authMiddleware,
-  businessContextMiddleware,
+  adminMiddleware,
   updateSupplyUnit,
 );
 router.delete(
   "/v1/supplyUnits/:id",
   authMiddleware,
-  businessContextMiddleware,
+  adminMiddleware,
   deleteSupplyUnit,
 );
 router.put(

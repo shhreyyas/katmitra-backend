@@ -22,16 +22,23 @@ const {
 const authMiddleware = require("../middleware/authMiddleware");
 const { uploadProfileImage } = require("../controllers/uploadController");
 
-router.post("/v1/signup", signup);
-router.post("/v1/verify-otp", verifyOtp);
-router.post("/v1/signin", signIn);
-router.post("/v1/google-signin", googleSignIn);
-router.post("/v1/facebook-signin", facebookSignIn);
-router.post("/v1/resend-otp", resendOtp);
-router.post("/v1/forgot-password", forgotPassword);
-router.post("/v1/verify-forgot-otp", verifyForgotOtp);
-router.post("/v1/resend-forgot-otp", resendForgotOtp);
-router.post("/v1/new-password", newPassword);
+const {
+  authIpLimiter,
+  signInLimiter,
+  otpVerifyLimiter,
+  otpSendLimiter,
+} = require("../middleware/rateLimit");
+
+router.post("/v1/signup", authIpLimiter, otpSendLimiter, signup);
+router.post("/v1/verify-otp", authIpLimiter, otpVerifyLimiter, verifyOtp);
+router.post("/v1/signin", authIpLimiter, signInLimiter, signIn);
+router.post("/v1/google-signin", authIpLimiter, googleSignIn);
+router.post("/v1/facebook-signin", authIpLimiter, facebookSignIn);
+router.post("/v1/resend-otp", authIpLimiter, otpSendLimiter, resendOtp);
+router.post("/v1/forgot-password", authIpLimiter, otpSendLimiter, forgotPassword);
+router.post("/v1/verify-forgot-otp", authIpLimiter, otpVerifyLimiter, verifyForgotOtp);
+router.post("/v1/resend-forgot-otp", authIpLimiter, otpSendLimiter, resendForgotOtp);
+router.post("/v1/new-password", authIpLimiter, otpVerifyLimiter, newPassword);
 router.post("/v1/signout", authMiddleware, signOut);
 router.patch("/v1/device", authMiddleware, updateDevice);
 router.patch("/v1/user/notification", authMiddleware, updateNotificationPreference);
@@ -39,7 +46,7 @@ router.patch("/v1/user/notification-update", authMiddleware, updateNotificationS
 router.post("/v1/upload-profile-image", authMiddleware, uploadProfileImage);
 router.patch("/v1/user/profile", authMiddleware, updateUserProfile);
 router.post("/v1/user/link-social", authMiddleware, linkSocialAccount);
-router.post("/v1/delete-user", deleteUser);
+router.post("/v1/delete-user", authMiddleware, deleteUser);
 
 // User notifications
 const {

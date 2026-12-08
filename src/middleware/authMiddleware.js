@@ -1,6 +1,11 @@
 const jwt = require("jsonwebtoken");
 const prisma = require("../config/prisma");
 const { errorResponse } = require("../utils/response");
+const {
+  REFRESHED_TOKEN_HEADER,
+  signSessionToken,
+  shouldRefresh,
+} = require("../utils/sessionToken");
 
 module.exports = async (req, res, next) => {
   const token = req.headers.authorization?.split(" ")[1];
@@ -41,6 +46,7 @@ module.exports = async (req, res, next) => {
       select: {
         sessionVersion: true,
         deletedAt: true,
+        isVerified: true,
         businessId: true,
         business: { select: { id: true, createdByUserId: true } },
       },
@@ -64,7 +70,20 @@ module.exports = async (req, res, next) => {
   }
   // ──────────────────────────────────────────────────────────────────────
 
+  // Sliding expiry: hand an active app a fresh token so it never reaches the
+  // 90-day expiry. Clients that don't read the header keep their current token.
+  if (shouldRefresh(decoded)) {
+    res.setHeader(
+      REFRESHED_TOKEN_HEADER,
+      signSessionToken({ ...decoded, businessId: user.businessId }),
+    );
+  }
+
   req.user = decoded;
-  req.authUser = { businessId: user.businessId, business: user.business };
+  req.authUser = {
+    businessId: user.businessId,
+    business: user.business,
+    isVerified: user.isVerified,
+  };
   next();
 };
