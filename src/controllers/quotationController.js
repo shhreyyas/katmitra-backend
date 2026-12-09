@@ -59,7 +59,7 @@ function canViewMenuItem(menu, contextBusinessId, userId) {
   if (menu.businessId == null) {
     return menu.isGlobal === true;
   }
-  return deriveIsGlobal(menu.businessId, menu.createdByUserId);
+  return true; // same business: shared by the whole team
 }
 
 function num(d) {

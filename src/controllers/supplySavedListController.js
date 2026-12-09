@@ -21,9 +21,9 @@ function normalizeQtyForItem(source, raw) {
 
 function supplyVisibilityOrBranches(businessId, userId) {
   return [
-    { businessId, OR: [{ isGlobal: true }, { createdByUserId: userId }] },
+    { businessId },
     { businessId: null, OR: [{ createdByUserId: userId }, { isGlobal: true }] },
-    { createdByUserId: userId },
+    { createdByUserId: userId, businessId: null },
   ];
 }
 

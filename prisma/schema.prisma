@@ -76,6 +76,7 @@ model Business {
   billingSubscriptions BillingSubscription[]
   billingPaymentEvents BillingPaymentEvent[]
   owners               BusinessOwner[]
+  teamInvites          TeamInvite[]
 }
 
 /// Up to 3 owners per business, one marked primary. Supersedes Business.ownerName for new
@@ -161,6 +162,8 @@ model User {
   profileImageUrl    String?
   pdfPrefix          String?   @default("KAT-2024")
   role               String    @default("owner")
+  /// "partner" or "manager" for invited team members; null for the business owner.
+  teamRole           String?
   language           String    @default("gu")
   isVerified         Boolean   @default(false)
   notificationStatus Int       @default(1)
@@ -350,6 +353,9 @@ model MenuCategory {
   businessId      String?
   createdByUserId String?
   isGlobal        Boolean @default(true)
+  /// Icon shown for the category in the app (absolute URL, or a path served by this API
+  /// such as "/category-icons/dal.svg"). Null = app shows the name's first letter.
+  iconUrl         String?
 
   business  Business?  @relation(fields: [businessId], references: [id], onDelete: Cascade)
   createdBy User?      @relation(fields: [createdByUserId], references: [id])
@@ -678,6 +684,9 @@ model SupplyItemCategory {
   slug      String   @unique
   sortOrder Int      @default(0)
   isActive  Boolean  @default(true)
+  /// Icon shown for the category in the app (absolute URL, or a path served by this API
+  /// such as "/category-icons/supply/dairy.svg"). Null = app shows the name's first letter.
+  iconUrl   String?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -1038,4 +1047,25 @@ model QuotationReminder {
 
   @@unique([quotationId, reminderType])
   @@index([quotationId])
+}
+
+/// Invitation for an extra person to join a business (max 2 members + pending).
+model TeamInvite {
+  id               String    @id @default(uuid())
+  businessId       String
+  business         Business  @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  invitedByUserId  String
+  name             String
+  email            String?
+  phone            String?
+  role             String
+  code             String    @unique
+  status           String    @default("pending")
+  expiresAt        DateTime
+  acceptedByUserId String?
+  acceptedAt       DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  @@index([businessId, status])
 }

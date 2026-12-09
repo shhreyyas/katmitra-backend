@@ -1,4 +1,5 @@
 const prisma = require("../config/prisma");
+const { parseIconUrl } = require("../utils/iconUrl");
 const { successResponse, errorResponse } = require("../utils/response");
 const {
   getRequestedLanguage,
@@ -37,6 +38,7 @@ function formatCategory(row, requestedLanguage = "en") {
     name: resolveLocalizedName(row.name, requestedLanguage),
     name_i18n: row.name,
     slug: row.slug,
+    icon_url: row.iconUrl ?? null,
     sort_order: row.sortOrder,
     is_active: row.isActive,
     supply_items_count: row._count?.supplyItems ?? 0,
@@ -48,7 +50,7 @@ function formatCategory(row, requestedLanguage = "en") {
 exports.createSupplyCategory = async (req, res) => {
   try {
     const requestedLanguage = getRequestedLanguage(req);
-    const { name, slug, sort_order, is_active } = req.body;
+    const { name, slug, sort_order, is_active, icon_url } = req.body;
 
     const normalizedName = normalizeLocalizedName(name);
     if (!normalizedName) {
@@ -68,6 +70,7 @@ exports.createSupplyCategory = async (req, res) => {
             ? Math.trunc(Number(sort_order))
             : 0,
         isActive: typeof is_active === "boolean" ? is_active : true,
+        iconUrl: parseIconUrl(icon_url) ?? null,
       },
     });
 
@@ -90,7 +93,7 @@ exports.updateSupplyCategory = async (req, res) => {
   try {
     const requestedLanguage = getRequestedLanguage(req);
     const { id } = req.params;
-    const { name, slug, sort_order, is_active } = req.body;
+    const { name, slug, sort_order, is_active, icon_url } = req.body;
 
     const existing = await prisma.supplyItemCategory.findUnique({ where: { id } });
     if (!existing) {
@@ -129,6 +132,9 @@ exports.updateSupplyCategory = async (req, res) => {
       }
       data.isActive = is_active;
     }
+
+    const icon = parseIconUrl(icon_url);
+    if (icon !== undefined) data.iconUrl = icon;
 
     if (Object.keys(data).length === 0) {
       return errorResponse(res, "No fields to update", 422, "VALIDATION_ERROR");

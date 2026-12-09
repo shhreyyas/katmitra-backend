@@ -23,10 +23,10 @@ async function sendEmail({ fromLabel, to, subject, html }) {
 
 // ─── Shared header & footer snippets ─────────────────────────────────────────
 
-function emailHeader(subtitle = "") {
+function emailHeader(subtitle = "", gradient = "linear-gradient(135deg, #FF6B35 0%, #F7931E 100%)") {
   return `
     <tr>
-      <td style="background: linear-gradient(135deg, #FF6B35 0%, #F7931E 100%); padding: 0;">
+      <td style="background: ${gradient}; padding: 0;">
         <!-- Top accent bar -->
         <table width="100%" cellpadding="0" cellspacing="0">
           <tr>
@@ -54,7 +54,7 @@ function emailHeader(subtitle = "") {
     </tr>`;
 }
 
-function emailFooter() {
+function emailFooter(accent = "#FF6B35") {
   const year = new Date().getFullYear();
   return `
     <tr>
@@ -64,14 +64,14 @@ function emailFooter() {
     </tr>
     <tr>
       <td style="padding: 24px 40px 32px 40px; text-align: center; background-color: #FAFAFA;">
-        <p style="margin: 0 0 8px 0; font-size: 13px; font-weight: 700; color: #FF6B35; letter-spacing: 0.5px;">KATMITRA</p>
+        <p style="margin: 0 0 8px 0; font-size: 13px; font-weight: 700; color: ${accent}; letter-spacing: 0.5px;">KATMITRA</p>
         <p style="margin: 0 0 12px 0; font-size: 12px; color: #A0AEC0; line-height: 1.6;">
           Smart Catering Management Platform
         </p>
         <p style="margin: 0; font-size: 11px; color: #CBD5E0; line-height: 1.8;">
           © ${year} Katmitra. All rights reserved.&nbsp;&nbsp;·&nbsp;&nbsp;
-          <a href="https://www.katmitra.com/support" style="color: #FF6B35; text-decoration: none; font-weight: 500;">Support</a>&nbsp;&nbsp;·&nbsp;&nbsp;
-          <a href="https://www.katmitra.com" style="color: #FF6B35; text-decoration: none; font-weight: 500;">katmitra.com</a>
+          <a href="https://www.katmitra.com/support" style="color: ${accent}; text-decoration: none; font-weight: 500;">Support</a>&nbsp;&nbsp;·&nbsp;&nbsp;
+          <a href="https://www.katmitra.com" style="color: ${accent}; text-decoration: none; font-weight: 500;">katmitra.com</a>
         </p>
       </td>
     </tr>`;
@@ -293,12 +293,31 @@ exports.sendBookingConfirmationEmail = async (toEmail, opts) => {
 /**
  * @param {{ toEmail: string, inquiry: { email?: string|null, customerName: string, phone: string, businessName: string, address?: string|null, description?: string|null, createdAt?: Date|string } }} payload
  */
-exports.sendContactInquiryEmail = async ({ toEmail, inquiry }) => {
+
+const escapeHtml = (value) =>
+  String(value)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+
+/** Contact-form fields come from the public form, so escape them before they go into HTML. */
+const escapeInquiry = (inquiry) => {
+  const out = { ...inquiry };
+  for (const key of ["customerName", "businessName", "phone", "email", "address", "description"]) {
+    if (typeof out[key] === "string") out[key] = escapeHtml(out[key]);
+  }
+  return out;
+};
+
+exports.sendContactInquiryEmail = async ({ toEmail, inquiry: rawInquiry }) => {
+  const inquiry = escapeInquiry(rawInquiry);
   const submittedAt = inquiry.createdAt
     ? new Date(inquiry.createdAt).toLocaleString("en-IN", { dateStyle: "long", timeStyle: "short" })
     : new Date().toLocaleString("en-IN", { dateStyle: "long", timeStyle: "short" });
 
-  const subject = `New Inquiry from ${inquiry.customerName} — Katmitra`;
+  const subject = `New Inquiry from ${String(rawInquiry.customerName).replace(/[\r\n]+/g, " ")} — Katmitra`;
   const html = `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -401,7 +420,8 @@ exports.sendContactInquiryEmail = async ({ toEmail, inquiry }) => {
  *
  * @param {{ toEmail: string, inquiry: { customerName: string, businessName: string, phone: string } }} payload
  */
-exports.sendContactConfirmationEmail = async ({ toEmail, inquiry }) => {
+exports.sendContactConfirmationEmail = async ({ toEmail, inquiry: rawInquiry }) => {
+  const inquiry = escapeInquiry(rawInquiry);
   const subject = `We received your inquiry — Katmitra`;
 
   const html = `<!DOCTYPE html>
@@ -490,3 +510,70 @@ exports.sendContactConfirmationEmail = async ({ toEmail, inquiry }) => {
   await sendEmail({ fromLabel: "Katmitra", to: toEmail, subject, html });
 };
 
+
+/** @param {{ businessName?: string, inviterName?: string, code: string, link: string }} invite */
+exports.sendTeamInviteEmail = async (
+  toEmail,
+  { businessName, inviterName, inviteeName, role, code, link },
+) => {
+  const business = businessName || "their business";
+  const inviter = inviterName || "The owner";
+  const roleLabel = role === "manager" ? "Manager" : "Partner";
+  const canDo =
+    role === "manager"
+      ? "Manage bookings, menus and supply lists."
+      : "Do all the daily work, including payments and quotations.";
+  const cannotDo =
+    role === "manager"
+      ? "Payments, revenue and quotations stay hidden from you."
+      : "Team, billing and business deletion stay with the owner.";
+  const step = (n, text) => `
+    <tr>
+      <td width="36" valign="top" style="padding:6px 0;">
+        <div style="width:26px;height:26px;border-radius:13px;background:#E1F5EE;color:#0F6E56;font-weight:700;font-size:13px;line-height:26px;text-align:center;">${n}</div>
+      </td>
+      <td style="padding:6px 0;font-size:14px;line-height:1.5;color:#4A5568;">${text}</td>
+    </tr>`;
+  await sendEmail({
+    fromLabel: "Katmitra",
+    to: toEmail,
+    subject: `${inviter} invited you to join ${business} on Katmitra`,
+    html: `
+      <table width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;margin:0 auto;font-family:Arial,Helvetica,sans-serif;background:#ffffff;">
+        ${emailHeader("You are invited", "linear-gradient(135deg, #0F6E56 0%, #1D9E75 100%)")}
+        <tr><td style="padding:8px 40px 0 40px;">
+          <p style="margin:0 0 6px 0;font-size:16px;color:#2D3748;">Hi ${escapeHtml(inviteeName || "there")},</p>
+          <p style="margin:0 0 20px 0;font-size:15px;line-height:1.6;color:#4A5568;">
+            <strong>${escapeHtml(inviter)}</strong> has invited you to work with
+            <strong>${escapeHtml(business)}</strong> on Katmitra as a
+            <strong style="color:#0F6E56;">${roleLabel}</strong>.
+          </p>
+          <table width="100%" cellpadding="0" cellspacing="0" style="background:#FAFAFA;border:1px solid #EDF2F7;border-radius:12px;margin-bottom:24px;">
+            <tr><td style="padding:16px 20px;font-size:14px;line-height:1.6;color:#4A5568;">
+              <div style="margin-bottom:6px;"><span style="color:#2F7A4B;font-weight:700;">&#10003;</span>&nbsp; ${canDo}</div>
+              <div><span style="color:#A0AEC0;font-weight:700;">&#10005;</span>&nbsp; ${cannotDo}</div>
+            </td></tr>
+          </table>
+          <table width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding-bottom:22px;">
+            <a href="${escapeHtml(link)}" style="display:inline-block;background:#0F6E56;color:#ffffff;text-decoration:none;font-weight:700;font-size:16px;padding:14px 36px;border-radius:12px;">Accept invitation</a>
+          </td></tr></table>
+          <table width="100%" cellpadding="0" cellspacing="0" style="border:2px dashed #9FE1CB;border-radius:12px;margin-bottom:24px;">
+            <tr><td align="center" style="padding:16px;">
+              <div style="font-size:12px;color:#A0AEC0;letter-spacing:1px;text-transform:uppercase;margin-bottom:6px;">Your invite code</div>
+              <div style="font-size:32px;font-weight:800;letter-spacing:8px;color:#2D3748;">${escapeHtml(code)}</div>
+            </td></tr>
+          </table>
+          <p style="margin:0 0 8px 0;font-size:14px;font-weight:700;color:#2D3748;">How to join</p>
+          <table cellpadding="0" cellspacing="0" width="100%">
+            ${step(1, "Install the Katmitra app, or open it if you already have it.")}
+            ${step(2, `Tap <strong>Accept invitation</strong> above, or choose <em>Have an invite code?</em> in the app and enter the code.`)}
+            ${step(3, "Create your account, or sign in, with <strong>this email address</strong>.")}
+          </table>
+          <p style="margin:20px 0 28px 0;font-size:13px;color:#A0AEC0;line-height:1.5;">
+            This invitation is valid for 7 days and works once. If you were not expecting it, you can ignore this email.
+          </p>
+        </td></tr>
+        ${emailFooter("#0F6E56")}
+      </table>`,
+  });
+};

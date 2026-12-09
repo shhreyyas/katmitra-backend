@@ -1,4 +1,5 @@
 const prisma = require("../config/prisma");
+const { parseIconUrl } = require("../utils/iconUrl");
 const { Prisma } = require("@prisma/client");
 const { successResponse, errorResponse } = require("../utils/response");
 const {
@@ -38,6 +39,7 @@ function formatCategory(row, requestedLanguage = "en") {
     id: row.id,
     name: resolveLocalizedName(row.name, requestedLanguage),
     slug: row.slug,
+    icon_url: row.iconUrl ?? null,
     sort_order: row.sortOrder,
     is_active: row.isActive,
     is_global: row.isGlobal,
@@ -70,7 +72,7 @@ exports.getCategory = async (req, res) => {
 exports.createCategory = async (req, res) => {
   try {
     const requestedLanguage = getRequestedLanguage(req);
-    const { name, slug, sort_order, is_active } = req.body;
+    const { name, slug, sort_order, is_active, icon_url } = req.body;
 
     const normalizedName = normalizeLocalizedName(name);
     if (!normalizedName) {
@@ -90,6 +92,7 @@ exports.createCategory = async (req, res) => {
             ? Math.trunc(Number(sort_order))
             : 0,
         isActive: typeof is_active === "boolean" ? is_active : true,
+        iconUrl: parseIconUrl(icon_url) ?? null,
       },
     });
 
@@ -112,7 +115,7 @@ exports.updateCategory = async (req, res) => {
   try {
     const requestedLanguage = getRequestedLanguage(req);
     const { id } = req.params;
-    const { name, slug, sort_order, is_active } = req.body;
+    const { name, slug, sort_order, is_active, icon_url } = req.body;
 
     const existing = await prisma.menuCategory.findUnique({ where: { id } });
     if (!existing) {
@@ -148,6 +151,10 @@ exports.updateCategory = async (req, res) => {
         return errorResponse(res, "is_active must be a boolean", 200, "VALIDATION_ERROR");
       }
       data.isActive = is_active;
+    }
+    {
+      const icon = parseIconUrl(icon_url);
+      if (icon !== undefined) data.iconUrl = icon;
     }
 
     if (Object.keys(data).length === 0) {
@@ -274,6 +281,7 @@ exports.createBusinessCategory = async (req, res) => {
         businessId,
         createdByUserId: userId,
         isGlobal: false,
+        iconUrl: parseIconUrl(req.body.icon_url) ?? null,
       },
     });
 
@@ -351,7 +359,12 @@ exports.updateBusinessCategory = async (req, res) => {
 
     const row = await prisma.menuCategory.update({
       where: { id },
-      data: { name: normalizedName },
+      data: {
+        name: normalizedName,
+        ...(parseIconUrl(req.body.icon_url) !== undefined
+          ? { iconUrl: parseIconUrl(req.body.icon_url) }
+          : {}),
+      },
     });
 
     return successResponse(res, "Category updated successfully", formatCategory(row, requestedLanguage), 200);

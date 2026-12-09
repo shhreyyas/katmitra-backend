@@ -59,6 +59,7 @@ function formatUserResponse(user, overrides = {}) {
     updated_at: user.updatedAt,
     deleted_at: user.deletedAt ?? null,
     role: user.role,
+    team_role: user.teamRole ?? "owner",
     language: user.language,
     linked_accounts: linkedAccounts(user),
     ...overrides,

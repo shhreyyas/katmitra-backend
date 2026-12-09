@@ -160,6 +160,8 @@ Quantity is only shown when `> 1` — this naturally only ever fires for `PER_UN
 
 ## 8. Quotation → Booking conversion
 
+**2026-11-29:** "Preview PDF" on a new quotation now hands the auto-saved draft's id to the PDF screen, so Send / Approve there update that draft instead of creating a second quotation. The app also no longer moves an `ACCEPTED` quotation back to `SENT` on share, and hides Approve for it (the server still accepts such a status change).
+
 `POST /v1/quotations/:id/convertToBooking` (`convertQuotationToBooking` in `quotationController.js`) — idempotent: if `existing.convertedBookingId` is already set, it just re-loads and returns that `Booking`. Otherwise, inside one transaction: creates `Booking` (status `CONFIRMED`, unique booking code), copies `QuotationMenuItem`→`BookingMenuItem`, `QuotationEvent`→`BookingEvent`, `QuotationExtraServiceLine`→`BookingExtraServiceLine` (remapping event ids via an `eventIdMap`), computes `totalDue`, then stamps the source `Quotation` with `status: "ACCEPTED"`, `convertedBookingId`, `convertedAt`.
 
 Rejects with 400 `QUOTATION_EXPIRED` when `isQuotationExpired(existing)` — added as defense-in-depth alongside the client-side guard in `quotations.tsx`/`quotationsPDF.tsx` (§2).

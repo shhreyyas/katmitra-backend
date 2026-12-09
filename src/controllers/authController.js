@@ -5,6 +5,7 @@ const crypto = require("crypto");
 const { OAuth2Client } = require("google-auth-library");
 const { successResponse, errorResponse } = require("../utils/response");
 const { sendOtpEmail } = require("../utils/email");
+const { generateOtp, hashOtp, otpMatches } = require("../utils/otp");
 const { logActivity } = require("../utils/activityLog");
 const {
   formatUserResponse,
@@ -15,6 +16,9 @@ const { SUPPORTED_LANGUAGE_CODES } = require("../utils/localization");
 
 const googleClient = new OAuth2Client();
 
+/** OWASP minimum work factor; older hashes (cost 8) are upgraded on the next sign-in. */
+const BCRYPT_ROUNDS = 10;
+
 const validatePassword = (password) => {
   const regex = /^(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&]).{8,}$/;
   return regex.test(password);
@@ -22,13 +26,14 @@ const validatePassword = (password) => {
 
 /** Device type the web admin panel signs in with (not iOS/Android). */
 const ADMIN_WEB_DEVICE_TYPE = 3;
-/** Admin panel tokens expire; mobile app tokens do not (they end only on displacement). */
+/** Admin panel tokens expire after 12h; app tokens after 90 days (refreshed while in use, see authMiddleware). */
 const ADMIN_WEB_TOKEN_TTL = "12h";
+const APP_TOKEN_TTL = "90d";
 
 const signInTokenOptions = (role, deviceType) =>
   role === "admin" && Number(deviceType) === ADMIN_WEB_DEVICE_TYPE
     ? { expiresIn: ADMIN_WEB_TOKEN_TTL }
-    : {};
+    : { expiresIn: APP_TOKEN_TTL };
 
 /** 1 if a non-empty device_token is provided, otherwise 0 */
 function notificationStatusFromDeviceToken(device_token) {
@@ -142,6 +147,11 @@ exports.signup = async (req, res) => {
       );
     }
 
+    const inviteProblem = await inviteCodeProblem(req.body.invite_code, email);
+    if (inviteProblem) {
+      return errorResponse(res, INVITE_PROBLEM_MESSAGE[inviteProblem], 200, inviteProblem);
+    }
+
     const phoneDigits = String(contact).replace(/\D/g, "").slice(0, 10);
     if (!phoneDigits) {
       return errorResponse(
@@ -168,7 +178,7 @@ exports.signup = async (req, res) => {
       return errorResponse(res, "Phone number already registered.", 200, "USER_EXISTS");
     }
 
-    const hashedPassword = await bcrypt.hash(password, 8);
+    const hashedPassword = await bcrypt.hash(password, BCRYPT_ROUNDS);
 
     const notificationStatus = notificationStatusFromDeviceToken(device_token);
 
@@ -189,12 +199,12 @@ exports.signup = async (req, res) => {
       where: { email, type: "signup" },
     });
 
-    const otp = Math.floor(100000 + 900000 * Math.random()).toString();
+    const otp = generateOtp();
 
     await prisma.otpCode.create({
       data: {
         email,
-        otp,
+        otp: hashOtp(otp),
         type: "signup",
         expiresAt: new Date(Date.now() + 120 * 1000),
       },
@@ -208,7 +218,7 @@ exports.signup = async (req, res) => {
     const token = jwt.sign(
       { userId: user.id, businessId: null, role: user.role, sessionVersion: 0 },
       process.env.JWT_SECRET,
-      {},
+      { expiresIn: APP_TOKEN_TTL },
     );
 
     const formattedUser = formatUserResponse(user, {
@@ -286,7 +296,7 @@ exports.verifyOtp = async (req, res) => {
       return errorResponse(res, "OTP is incorrect or has expired", 200, "INVALID_OTP");
     }
 
-    if (existingOtp.otp !== otp) {
+    if (!otpMatches(existingOtp.otp, otp)) {
       await prisma.otpCode.update({
         where: { id: existingOtp.id },
         data: { attempts: existingOtp.attempts + 1 },
@@ -314,7 +324,7 @@ exports.verifyOtp = async (req, res) => {
         sessionVersion: updatedUser.sessionVersion,
       },
       process.env.JWT_SECRET,
-      {},
+      { expiresIn: APP_TOKEN_TTL },
     );
 
     const formattedUser = formatUserResponse(updatedUser, {
@@ -386,17 +396,25 @@ exports.signIn = async (req, res) => {
       );
     }
 
+    if (bcrypt.getRounds(user.passwordHash) < BCRYPT_ROUNDS) {
+      const upgradedHash = await bcrypt.hash(password, BCRYPT_ROUNDS);
+      await prisma.user.update({
+        where: { id: user.id },
+        data: { passwordHash: upgradedHash },
+      });
+    }
+
     if (!user.isVerified) {
       await prisma.otpCode.deleteMany({
         where: { email, type: "signup" },
       });
 
-      const otp = Math.floor(100000 + 900000 * Math.random()).toString();
+      const otp = generateOtp();
 
       await prisma.otpCode.create({
         data: {
           email,
-          otp,
+          otp: hashOtp(otp),
           type: "signup",
           expiresAt: new Date(Date.now() + 120 * 1000),
         },
@@ -505,6 +523,31 @@ exports.signIn = async (req, res) => {
   }
 };
 
+/**
+ * Checks an optional invite code against the email someone is signing up with.
+ * Returns an error code, or null when there is no code or it fits this email.
+ */
+async function inviteCodeProblem(rawCode, email) {
+  const code = String(rawCode ?? "")
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, "");
+  if (!code) return null;
+  const invite = await prisma.teamInvite.findFirst({
+    where: { code, status: "pending", expiresAt: { gt: new Date() } },
+    select: { email: true },
+  });
+  if (!invite) return "INVITE_INVALID";
+  if (invite.email && invite.email.toLowerCase() !== String(email).trim().toLowerCase()) {
+    return "INVITE_EMAIL_MISMATCH";
+  }
+  return null;
+}
+
+const INVITE_PROBLEM_MESSAGE = {
+  INVITE_INVALID: "This invite is no longer valid.",
+  INVITE_EMAIL_MISMATCH: "This invite was sent to a different email.",
+};
+
 const SOCIAL_PROVIDERS = {
   google: { idField: "googleId", label: "Google" },
   facebook: { idField: "facebookId", label: "Facebook" },
@@ -517,7 +560,7 @@ const SOCIAL_PROVIDERS = {
  */
 async function completeSocialSignIn(
   res,
-  { provider, providerId, email: rawEmail, name, picture, device_type, device_token, language },
+  { provider, providerId, email: rawEmail, name, picture, device_type, device_token, language, invite_code },
 ) {
   const { idField, label } = SOCIAL_PROVIDERS[provider];
   const email = rawEmail.toLowerCase();
@@ -551,6 +594,10 @@ async function completeSocialSignIn(
   };
 
   if (!user) {
+    const inviteProblem = await inviteCodeProblem(invite_code, email);
+    if (inviteProblem) {
+      return errorResponse(res, INVITE_PROBLEM_MESSAGE[inviteProblem], 200, inviteProblem);
+    }
     isNewUser = true;
     user = await prisma.user.create({
       data: {
@@ -683,7 +730,7 @@ async function fetchFacebookProfile(accessToken) {
  */
 exports.facebookSignIn = async (req, res) => {
   try {
-    const { access_token, device_type, device_token, language } = req.body;
+    const { access_token, device_type, device_token, language, invite_code } = req.body;
 
     if (!access_token || device_type === undefined) {
       return errorResponse(
@@ -728,6 +775,7 @@ exports.facebookSignIn = async (req, res) => {
       device_type,
       device_token,
       language,
+      invite_code,
     });
   } catch (error) {
     console.error("Facebook sign-in error:", error.message);
@@ -748,7 +796,7 @@ exports.facebookSignIn = async (req, res) => {
  */
 exports.googleSignIn = async (req, res) => {
   try {
-    const { id_token, device_type, device_token, language } = req.body;
+    const { id_token, device_type, device_token, language, invite_code } = req.body;
 
     if (!id_token || device_type === undefined) {
       return errorResponse(
@@ -778,6 +826,7 @@ exports.googleSignIn = async (req, res) => {
       device_type,
       device_token,
       language,
+      invite_code,
     });
   } catch (error) {
     console.error("Google sign-in error:", error.message);
@@ -908,12 +957,12 @@ exports.resendOtp = async (req, res) => {
       where: { email, type: "signup" },
     });
 
-    const otp = Math.floor(100000 + 900000 * Math.random()).toString();
+    const otp = generateOtp();
 
     await prisma.otpCode.create({
       data: {
         email,
-        otp,
+        otp: hashOtp(otp),
         type: "signup",
         expiresAt: new Date(Date.now() + 120 * 1000),
       },
@@ -948,19 +997,20 @@ exports.forgotPassword = async (req, res) => {
     });
 
     if (!user) {
-      return errorResponse(res, "No account found for the given email", 404, "USER_NOT_FOUND");
+      // Same reply as a real account, so this endpoint can't be used to find out which emails are registered.
+      return successResponse(res, "OTP sent to email", null, 200);
     }
 
     await prisma.otpCode.deleteMany({
       where: { email, type: "forgot" },
     });
 
-    const otp = Math.floor(100000 + 900000 * Math.random()).toString();
+    const otp = generateOtp();
 
     await prisma.otpCode.create({
       data: {
         email,
-        otp,
+        otp: hashOtp(otp),
         type: "forgot",
         expiresAt: new Date(Date.now() + 120 * 1000),
       },
@@ -998,11 +1048,19 @@ exports.verifyForgotOtp = async (req, res) => {
       return errorResponse(res, "OTP is incorrect or has expired", 200, "INVALID_OTP");
     }
 
+    if (existingOtp.attempts >= 5) {
+      return errorResponse(res, "OTP is incorrect or has expired", 200, "INVALID_OTP");
+    }
+
     if (new Date() > existingOtp.expiresAt) {
       return errorResponse(res, "OTP is incorrect or has expired", 200, "INVALID_OTP");
     }
 
-    if (existingOtp.otp !== otp) {
+    if (!otpMatches(existingOtp.otp, otp)) {
+      await prisma.otpCode.update({
+        where: { id: existingOtp.id },
+        data: { attempts: { increment: 1 } },
+      });
       return errorResponse(res, "OTP is incorrect or has expired", 200, "INVALID_OTP");
     }
 
@@ -1048,7 +1106,8 @@ exports.resendForgotOtp = async (req, res) => {
     });
 
     if (!user) {
-      return errorResponse(res, "No account found for the given email", 404, "USER_NOT_FOUND");
+      // Same reply as a real account, so this endpoint can't be used to find out which emails are registered.
+      return successResponse(res, "OTP resent successfully", null, 200);
     }
 
     await prisma.otpCode.deleteMany({
@@ -1058,12 +1117,12 @@ exports.resendForgotOtp = async (req, res) => {
       },
     });
 
-    const otp = Math.floor(100000 + 900000 * Math.random()).toString();
+    const otp = generateOtp();
 
     await prisma.otpCode.create({
       data: {
         email,
-        otp,
+        otp: hashOtp(otp),
         type: "forgot",
         expiresAt: new Date(Date.now() + 120 * 1000),
       },
@@ -1129,7 +1188,7 @@ exports.newPassword = async (req, res) => {
       return errorResponse(res, "Reset link is invalid or has expired", 200, "INVALID_RESET_TOKEN");
     }
 
-    const hashedPassword = await bcrypt.hash(password, 8);
+    const hashedPassword = await bcrypt.hash(password, BCRYPT_ROUNDS);
 
     await prisma.user.update({
       where: { email },
@@ -1218,7 +1277,7 @@ exports.updateUserProfile = async (req, res) => {
         ...(req.user.exp ? { exp: req.user.exp } : {}),
       },
       process.env.JWT_SECRET,
-      {},
+      { expiresIn: APP_TOKEN_TTL },
     );
 
     const formattedUser = formatUserResponse(updated, {
@@ -1246,20 +1305,7 @@ exports.updateUserProfile = async (req, res) => {
 
 exports.deleteUser = async (req, res) => {
   try {
-    const authHeader = req.headers.authorization || "";
-    const token =
-      authHeader.startsWith("Bearer ") ? authHeader.slice(7) : null;
-
-    if (!token) {
-      return errorResponse(res, "Missing or invalid auth token", 401, "UNAUTHORIZED");
-    }
-
-    const decoded = jwt.verify(token, process.env.JWT_SECRET);
-    const userId = decoded.userId;
-
-    if (!userId) {
-      return errorResponse(res, "Missing or invalid auth token", 401, "UNAUTHORIZED");
-    }
+    const userId = req.user.userId;
 
     const user = await prisma.user.findUnique({ where: { id: userId } });
     if (!user) {
@@ -1267,6 +1313,20 @@ exports.deleteUser = async (req, res) => {
     }
 
     const businessId = user.businessId;
+
+    if (businessId && !user.teamRole) {
+      const members = await prisma.user.count({
+        where: { businessId, teamRole: { not: null } },
+      });
+      if (members > 0) {
+        return errorResponse(
+          res,
+          "Remove your team members before deleting your account.",
+          200,
+          "HAS_TEAM_MEMBERS",
+        );
+      }
+    }
 
     await prisma.$transaction([
       prisma.otpCode.deleteMany({

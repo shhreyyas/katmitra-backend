@@ -76,6 +76,9 @@ const ALLOWED_CATERING = new Set(["veg", "non_veg"]);
  * Auth: required
  * Creates service types that don't already exist and returns all of them.
  */
+const MAX_CUSTOM_SERVICE_TYPES = 5;
+const MAX_SERVICE_TYPE_NAME_LENGTH = 40;
+
 exports.createServiceTypes = async (req, res) => {
   try {
     const requestedLanguage = getRequestedLanguage(req);
@@ -126,6 +129,38 @@ exports.createServiceTypes = async (req, res) => {
         200,
         "VALIDATION_ERROR",
       );
+    }
+
+    // Service types are a shared catalogue, so app users may only add a few
+    // short, plain names; slug, icon and hidden status stay admin-only.
+    const isAdmin = req.user?.role === "admin";
+    if (!isAdmin) {
+      if (normalizedItems.length > MAX_CUSTOM_SERVICE_TYPES) {
+        return errorResponse(
+          res,
+          `You can add up to ${MAX_CUSTOM_SERVICE_TYPES} service types at a time`,
+          200,
+          "VALIDATION_ERROR",
+        );
+      }
+      const tooLong = normalizedItems.some((item) =>
+        Object.values(item.name).some(
+          (v) => typeof v === "string" && v.length > MAX_SERVICE_TYPE_NAME_LENGTH,
+        ),
+      );
+      if (tooLong) {
+        return errorResponse(
+          res,
+          `Service type names must be ${MAX_SERVICE_TYPE_NAME_LENGTH} characters or fewer`,
+          200,
+          "VALIDATION_ERROR",
+        );
+      }
+      for (const item of normalizedItems) {
+        item.slug = undefined;
+        item.icon = null;
+        item.status = 1;
+      }
     }
 
     const results = [];
@@ -296,6 +331,14 @@ exports.registerBusiness = async (req, res) => {
       );
     }
 
+    const member = await prisma.user.findUnique({
+      where: { id: req.user.userId },
+      select: { teamRole: true },
+    });
+    if (member?.teamRole) {
+      return errorResponse(res, "You are already a team member of a business.", 200, "ALREADY_IN_BUSINESS");
+    }
+
     let existingSlugs = [];
     if (Array.isArray(service_types) && service_types.length > 0) {
       const uniqueSlugs = [...new Set(service_types)];
@@ -410,7 +453,7 @@ exports.registerBusiness = async (req, res) => {
     const token = jwt.sign(
       { userId, businessId: fullBusiness.id, role: user.role, sessionVersion: req.user.sessionVersion },
       process.env.JWT_SECRET,
-      { expiresIn: "7d" },
+      { expiresIn: "90d" },
     );
 
     const business_details = [formatBusinessDetail(fullBusiness)];
@@ -622,7 +665,7 @@ exports.updateBusiness = async (req, res) => {
     const token = jwt.sign(
       { userId, businessId, role: user.role, sessionVersion: req.user.sessionVersion },
       process.env.JWT_SECRET,
-      { expiresIn: "7d" },
+      { expiresIn: "90d" },
     );
 
     const business_details = [formatBusinessDetail(fullBusiness)];
@@ -690,7 +733,7 @@ exports.deleteBusiness = async (req, res) => {
       // Unlink all users from this business
       await tx.user.updateMany({
         where: { businessId },
-        data: { businessId: null },
+        data: { businessId: null, teamRole: null },
       });
 
       // Delete booking menu items and quotation menu items first

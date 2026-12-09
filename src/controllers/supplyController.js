@@ -75,9 +75,9 @@ function isOwnSupplyItem(row, businessId, userId) {
 
 function supplyVisibilityOrBranches(businessId, userId) {
   return [
-    { businessId, OR: [{ isGlobal: true }, { createdByUserId: userId }] },
+    { businessId },
     { businessId: null, OR: [{ createdByUserId: userId }, { isGlobal: true }] },
-    { createdByUserId: userId },
+    { createdByUserId: userId, businessId: null },
     // A business's own version of a global item ("Make it my own") is shared by the whole business.
     { businessId, parentSupplyItemId: { not: null } },
   ];
@@ -218,6 +218,7 @@ function serializeSupplyItemCategory(row, lang) {
     name_i18n: localized,
     sort_order: row.sortOrder,
     is_active: row.isActive,
+    icon_url: row.iconUrl ?? null,
   };
 }
 
@@ -1525,7 +1526,7 @@ function canViewMenuItemForSupply(menu, contextBusinessId, userId) {
     return false;
   }
   if (menu.businessId == null) return menu.isGlobal === true;
-  return deriveMenuIsGlobal(menu.businessId, menu.createdByUserId);
+  return true; // same business: shared by the whole team
 }
 
 function normalizeMenuIngredients(raw) {

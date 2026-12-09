@@ -45,8 +45,7 @@ function canViewMenuItem(menu, contextBusinessId, userId) {
   if (menu.businessId == null) {
     return menu.isGlobal === true;
   }
-  const dg = deriveIsGlobal(menu.businessId, menu.createdByUserId);
-  return dg;
+  return true; // same business: shared by the whole team
 }
 
 function num(d) {
@@ -1830,6 +1829,11 @@ async function getDashboard(req, res) {
       return sum + outstanding;
     }, 0);
 
+    const paymentCollectedTotal = confirmedRows.reduce(
+      (sum, b) => sum + Math.min(num(b.amountPaid), num(b.totalDue)),
+      0,
+    );
+
     const startTodayMs = startToday.getTime();
     const endTodayMs = endToday.getTime();
     const endTwoDayMs = endTwoDay.getTime();
@@ -1876,6 +1880,7 @@ async function getDashboard(req, res) {
       two_day_event_count: twoDayRaw.length,
       draft_count: draftCount,
       payment_due_total: paymentDueTotal,
+      payment_collected_total: paymentCollectedTotal,
       orders_to_prepare_count: ordersToPrepare,
       upcoming_orders_count: upcomingOrdersCount,
       today_timeline: todayRaw.map(({ b }) => serializeBooking(b)),

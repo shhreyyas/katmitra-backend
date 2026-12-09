@@ -169,7 +169,7 @@ async function listScheduleEvents(req, res) {
     const skip = queryNumberParam(req.query.offset, 0, { min: 0, max: 100_000 });
 
     if (searchQRaw.length > 0) {
-      const quotations = includeQuotationsForFilter(filterNorm)
+      const quotations = includeQuotationsForFilter(filterNorm) && req.authUser?.teamRole !== "manager"
         ? await fetchQuotationsForSchedule(
             buildQuotationScheduleWhere(businessId, { searchQRaw }),
           )
@@ -223,7 +223,7 @@ async function listScheduleEvents(req, res) {
     }
 
     const rangeClause = buildBookingEventRangeClause(event_from, event_to);
-    const quotations = includeQuotationsForFilter(filterNorm)
+    const quotations = includeQuotationsForFilter(filterNorm) && req.authUser?.teamRole !== "manager"
       ? await fetchQuotationsForSchedule(
           buildQuotationScheduleWhere(businessId, {
             event_from,

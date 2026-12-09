@@ -19,6 +19,8 @@ const prisma = require("../config/prisma");
 const { sendGroupedNotification } = require("../utils/notificationLocalization");
 const { getNotificationContent, buildForSuffix } = require("../utils/notificationTranslations");
 
+const { NOT_MANAGER } = require("../utils/teamAccess");
+
 const REMINDER_TYPE  = "payment_pending";
 const WINDOW_MINUTES = 15;
 const DAYS_BACK      = 7;
@@ -52,7 +54,7 @@ async function processPaymentPendingReminder() {
         business: {
           select: {
             users: {
-              where: { notificationStatus: 1, deviceToken: { not: null }, deletedAt: null },
+              where: { notificationStatus: 1, deviceToken: { not: null }, deletedAt: null, ...NOT_MANAGER },
               select: { id: true, deviceToken: true, language: true },
             },
           },

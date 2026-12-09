@@ -18,9 +18,9 @@ function deriveIsGlobal(businessId, createdByUserId) {
 
 function extraServiceVisibilityOrBranches(businessId, userId) {
   return [
-    { businessId, OR: [{ isGlobal: true }, { createdByUserId: userId }] },
+    { businessId },
     { businessId: null, OR: [{ createdByUserId: userId }, { isGlobal: true }] },
-    { createdByUserId: userId },
+    { createdByUserId: userId, businessId: null },
   ];
 }
 

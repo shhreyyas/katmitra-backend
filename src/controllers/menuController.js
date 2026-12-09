@@ -54,8 +54,7 @@ function canViewMenuItem(menu, contextBusinessId, userId) {
   if (menu.businessId == null) {
     return menu.isGlobal === true;
   }
-  const dg = deriveIsGlobal(menu.businessId, menu.createdByUserId);
-  return dg;
+  return true; // same business: shared by the whole team
 }
 
 /**
@@ -134,9 +133,9 @@ async function enrichIngredientsWithSupplyUnits(rawIngredients, language) {
 /** Same visibility branches as `supplyController.listSupplyItems`. */
 function supplyVisibilityOrBranchesForIngredients(businessId, userId) {
   return [
-    { businessId, OR: [{ isGlobal: true }, { createdByUserId: userId }] },
+    { businessId },
     { businessId: null, OR: [{ createdByUserId: userId }, { isGlobal: true }] },
-    { createdByUserId: userId },
+    { createdByUserId: userId, businessId: null },
   ];
 }
 
@@ -308,9 +307,9 @@ async function findDuplicateMenuItem({ businessId, userId, categorySlug, names }
       categorySlug,
       deletedAt: null,
       OR: [
-        { businessId, OR: [{ isGlobal: true }, { createdByUserId: userId }] },
+        { businessId },
         { businessId: null, OR: [{ createdByUserId: userId }, { isGlobal: true }] },
-        { createdByUserId: userId },
+        { createdByUserId: userId, businessId: null },
         { businessId, parentMenuId: { not: null } },
       ],
       NOT: { childCopies: { some: { businessId, deletedAt: null } } },
@@ -586,18 +585,13 @@ exports.listMenuItems = async (req, res) => {
     const isMinimal =
       String(minimal ?? "").toLowerCase() === "true" || minimal === "1";
 
-    const visibilityOr = [{ isGlobal: true }, { createdByUserId: userId }];
-
     const orBranches = [
-      {
-        businessId,
-        OR: visibilityOr,
-      },
+      { businessId },
       {
         businessId: null,
         OR: [{ createdByUserId: userId }, { isGlobal: true }],
       },
-      { createdByUserId: userId },
+      { createdByUserId: userId, businessId: null },
       // Edited copies of global items are shared across the business (see canViewMenuItem).
       { businessId, parentMenuId: { not: null } },
     ];
@@ -677,16 +671,14 @@ exports.listMenuItems = async (req, res) => {
       }
     }
     if (selfOnly) {
-      // "Self" tab: this user's private items plus the business's edited copies of global items.
-      filterAnd.push({ OR: [{ createdByUserId: userId }, { parentMenuId: { not: null } }] });
+      // "Self" tab: the business's own items, added by anyone in the team.
       filterAnd.push({ isGlobal: false });
       filterAnd.push({ businessId });
     } else if (excludeSelf) {
-      // "All" tab should hide only self-added private items,
-      // but still include global/catalog rows even if createdByUserId matches.
+      // "All" tab hides the business's own items but keeps global/catalog rows.
       filterAnd.push({
         NOT: {
-          AND: [{ createdByUserId: userId }, { isGlobal: false }, { businessId }],
+          AND: [{ isGlobal: false }, { businessId }],
         },
       });
     }
@@ -868,6 +860,7 @@ exports.updateMenuItem = async (req, res) => {
     if (
       !dgMenu &&
       !isBusinessCopy &&
+      menu.businessId !== businessId &&
       menu.createdByUserId != null &&
       menu.createdByUserId !== userId
     ) {

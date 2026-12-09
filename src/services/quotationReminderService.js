@@ -19,6 +19,8 @@ const DAYS_AFTER       = 1;
 
 const ELIGIBLE_STATUSES = ["DRAFT", "SENT"];
 
+const { NOT_MANAGER } = require("../utils/teamAccess");
+
 const USER_FILTER = {
   notificationStatus: 1,
   deviceToken:        { not: null },
@@ -46,7 +48,7 @@ async function _fetchQuotations(windowStart, windowEnd, reminderType) {
       business: {
         select: {
           users: {
-            where:  USER_FILTER,
+            where:  { ...USER_FILTER, ...NOT_MANAGER },
             select: { id: true, deviceToken: true, language: true },
           },
         },
