@@ -6,6 +6,7 @@ const {
   signSessionToken,
   shouldRefresh,
 } = require("../utils/sessionToken");
+const { recordDailyActivity } = require("../utils/dailyActivity");
 
 module.exports = async (req, res, next) => {
   const token = req.headers.authorization?.split(" ")[1];
@@ -79,6 +80,8 @@ module.exports = async (req, res, next) => {
       signSessionToken({ ...decoded, businessId: user.businessId }),
     );
   }
+
+  recordDailyActivity(decoded.userId);
 
   req.user = decoded;
   req.authUser = {

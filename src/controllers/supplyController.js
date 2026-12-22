@@ -84,12 +84,12 @@ function supplyVisibilityOrBranches(businessId, userId) {
 }
 
 /**
- * Leaves out a global item once this business has its own live version of it, so
- * catalog lists and pickers show only their version. Other businesses still see the
+ * Leaves out a global item once this business has its own version of it, so
+ * catalog lists and pickers show only their version, or neither if they deleted it. Other businesses still see the
  * global item. Lookups by id for existing records don't use this.
  */
 function hideReplacedGlobalSupply(businessId) {
-  return { NOT: { childCopies: { some: { businessId, deletedAt: null, isActive: true } } } };
+  return { NOT: { childCopies: { some: { businessId, deletedAt: null } } } };
 }
 
 /** Lower-cased, trimmed names in every language a row has. */

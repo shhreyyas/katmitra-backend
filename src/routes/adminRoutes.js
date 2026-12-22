@@ -7,6 +7,7 @@ const {
   listMenuCategories,
   listSupplyCategories,
 } = require("../controllers/adminController");
+const { getDashboardTrends } = require("../controllers/adminTrendsController");
 const {
   createSupplyCategory,
   updateSupplyCategory,
@@ -113,6 +114,7 @@ const {
 } = require("../controllers/adminReminderController");
 
 router.get("/admin/v1/dashboard", authMiddleware, adminMiddleware, getDashboard);
+router.get("/admin/v1/dashboard/trends", authMiddleware, adminMiddleware, getDashboardTrends);
 router.get(
   "/admin/v1/menu-categories",
   authMiddleware,

@@ -1,5 +1,6 @@
 const express = require("express");
 const router = express.Router();
+const { getDashboardInsights } = require("../controllers/insightsController");
 const authMiddleware = require("../middleware/authMiddleware");
 const businessContextMiddleware = require("../middleware/businessContextMiddleware");
 const {
@@ -55,6 +56,14 @@ router.get(
   authMiddleware,
   businessContextMiddleware,
   getDashboard,
+);
+
+// Graphs on the mobile home
+router.get(
+  "/v1/dashboard/insights",
+  authMiddleware,
+  businessContextMiddleware,
+  getDashboardInsights,
 );
 
 // Past customer search (new booking autocomplete)

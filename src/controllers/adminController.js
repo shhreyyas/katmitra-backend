@@ -4,6 +4,8 @@ const {
   getRequestedLanguage,
   resolveLocalizedName,
 } = require("../utils/localization");
+const { countSubscriptions, SUBSCRIPTION_FIELDS } = require("../utils/subscriptionState");
+const { indiaToday } = require("../utils/dailyActivity");
 const { parsePaging, findPage, localizedNameMatcher } = require("../utils/adminListPaging");
 
 function formatAdminCategory(row, requestedLanguage = "en") {
@@ -20,37 +22,50 @@ function formatAdminCategory(row, requestedLanguage = "en") {
   };
 }
 
+async function getTodayStats() {
+  const { date, day, start } = indiaToday();
+  const createdToday = { createdAt: { gte: start } };
+  const caterer = { deletedAt: null, role: { not: "admin" } };
+
+  const [orders, draftOrders, quotations, newUsers, activeUsers] = await Promise.all([
+    prisma.booking.count({ where: { ...createdToday, status: { not: "DRAFT" } } }),
+    prisma.booking.count({ where: { ...createdToday, status: "DRAFT" } }),
+    prisma.quotation.count({ where: createdToday }),
+    prisma.user.count({ where: { ...caterer, ...createdToday } }),
+    // null (shown as "not tracked yet") until the activity table exists.
+    prisma.userDailyActivity.count({ where: { day, user: caterer } }).catch((err) => {
+      if (err.code === "P2021") return null;
+      throw err;
+    }),
+  ]);
+
+  return {
+    date,
+    orders,
+    draft_orders: draftOrders,
+    quotations,
+    new_users: newUsers,
+    active_users: activeUsers,
+  };
+}
+
 /** GET /api/admin/v1/dashboard */
 exports.getDashboard = async (req, res) => {
   try {
     const [
       totalUsers,
-      activeSubscriptions,
-      expiredBusinesses,
+      businessRows,
       totalBookings,
       totalQuotations,
       openContactMessages,
+      today,
     ] = await Promise.all([
       prisma.user.count({ where: { deletedAt: null, role: { not: "admin" } } }),
-      prisma.business.count({
-        where: {
-          subscriptionStatus: { in: ["active", "trial"] },
-        },
-      }),
-      prisma.business.count({
-        where: {
-          OR: [
-            { subscriptionStatus: "expired" },
-            {
-              subscriptionEnd: { lt: new Date() },
-              subscriptionStatus: { not: "trial" },
-            },
-          ],
-        },
-      }),
+      prisma.business.findMany({ select: SUBSCRIPTION_FIELDS }),
       prisma.booking.count(),
       prisma.quotation.count(),
       prisma.contactMessage.count({ where: { status: "open" } }),
+      getTodayStats(),
     ]);
 
     const revenueAgg = await prisma.billingPaymentEvent.aggregate({
@@ -60,10 +75,13 @@ exports.getDashboard = async (req, res) => {
     const totalRevenuePaise = revenueAgg._sum.amountPaise ?? BigInt(0);
     const totalRevenue = Number(totalRevenuePaise) / 100;
 
+    const subscriptions = countSubscriptions(businessRows, new Date());
+
     return successResponse(res, "Dashboard stats", {
+      today,
       total_users: totalUsers,
-      active_subscriptions: activeSubscriptions,
-      expired_users: expiredBusinesses,
+      active_subscriptions: subscriptions.paid + subscriptions.trial,
+      expired_users: subscriptions.ended,
       total_revenue: totalRevenue,
       total_bookings: totalBookings,
       total_quotations: totalQuotations,
