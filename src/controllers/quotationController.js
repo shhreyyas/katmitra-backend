@@ -1,4 +1,5 @@
 const prisma = require("../config/prisma");
+const { allocateQuotationCode } = require("../utils/documentNumbers");
 const { Prisma } = require("@prisma/client");
 const { successResponse, errorResponse } = require("../utils/response");
 const { getRequestedLanguage, resolveLocalizedName } = require("../utils/localization");
@@ -214,6 +215,7 @@ function serializeQuotation(q) {
 
   return {
     id: q.id,
+    quotation_code: q.quoteCode ?? null,
     business_id: q.businessId,
     status: q.status ?? "SALE",
     client_name: q.clientName,
@@ -385,6 +387,7 @@ async function createQuotation(req, res) {
       const created = await tx.quotation.create({
         data: {
           businessId,
+          quoteCode: await allocateQuotationCode(tx, businessId),
           status,
           platePrice: platePriceDecimal,
           clientName: String(body.client_name ?? ""),

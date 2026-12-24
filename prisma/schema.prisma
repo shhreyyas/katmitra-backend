@@ -770,6 +770,8 @@ model PaymentTransaction {
 
 model Quotation {
   id         String   @id @default(uuid())
+  /// KRN-2026-Q-1; null on quotations made before numbering.
+  quoteCode  String?
   businessId String
   business   Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
 
@@ -883,6 +885,8 @@ model SupplySavedList {
   createdByUserId String?
   createdBy       User?                 @relation("SupplySavedListCreator", fields: [createdByUserId], references: [id], onDelete: SetNull)
   title           String                @db.VarChar(512)
+  /// KRN-2026-S-2 (order 2) or KRN-2026-SL-1; null on older lists.
+  listCode        String?
   /// Set for a list scoped to one specific event (manual per-event save flow).
   bookingEventId  String?
   bookingEvent    BookingEvent?         @relation(fields: [bookingEventId], references: [id], onDelete: SetNull)
@@ -1080,4 +1084,14 @@ model TeamInvite {
   updatedAt        DateTime  @updatedAt
 
   @@index([businessId, status])
+}
+
+/// Last number handed out per business, document kind and year.
+model DocumentCounter {
+  businessId String
+  kind       String
+  year       Int
+  last       Int    @default(0)
+
+  @@id([businessId, kind, year])
 }

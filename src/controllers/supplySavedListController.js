@@ -1,3 +1,4 @@
+const { allocateSupplyListCode } = require("../utils/documentNumbers");
 const prisma = require("../config/prisma");
 const { combineOrderSupplyLines } = require("../utils/bookingSupplyExtras");
 const { successResponse, errorResponse } = require("../utils/response");
@@ -179,6 +180,7 @@ async function persistAutoSupplyList({
   return prisma.supplySavedList.create({
     data: {
       businessId,
+      listCode: await allocateSupplyListCode(prisma, businessId, { bookingId, bookingEventId }),
       createdByUserId: userId ?? null,
       title,
       bookingEventId,
@@ -680,6 +682,9 @@ async function createSupplySavedList(req, res) {
       const created = await tx.supplySavedList.create({
         data: {
           businessId,
+          listCode: await allocateSupplyListCode(tx, businessId, {
+            bookingEventId: bookingEventId || null,
+          }),
           createdByUserId: userId ?? null,
           title,
           ...(LIST_DATE_SUPPORTED ? { listDate: listDate ?? null } : {}),
@@ -773,6 +778,7 @@ function formatSavedListSummary(row, lang) {
     ...resolveSavedListEventRange(row),
     id: row.id,
     title: resolveSavedListTitle(row, lang),
+    list_code: row.listCode ?? null,
     booking_event_id: row.bookingEventId ?? null,
     booking_id: row.bookingId ?? null,
     item_count: row._count?.items ?? row.items?.length ?? 0,
@@ -790,6 +796,7 @@ function formatSavedListDetail(row, lang) {
     ...resolveSavedListEventRange(row),
     id: row.id,
     title: resolveSavedListTitle(row, lang),
+    list_code: row.listCode ?? null,
     booking_event_id: row.bookingEventId ?? null,
     booking_id: row.bookingId ?? null,
     auto_sync: Boolean(row.autoSync),
@@ -854,6 +861,7 @@ async function listSupplySavedLists(req, res) {
           id: true,
           title: true,
           ...(LIST_DATE_SUPPORTED ? { listDate: true } : {}),
+          listCode: true,
           bookingEventId: true,
           bookingId: true,
           categoriesLabel: true,

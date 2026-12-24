@@ -449,6 +449,10 @@ async function listSupplyItems(req, res) {
 
     const filterAnd = [{ isActive: true }];
     if (type && VALID_TYPES.has(type)) filterAnd.push({ type });
+    // Only this business's rows: items it created and catalog items it edited.
+    if (String(req.query.self_only ?? "") === "true") {
+      filterAnd.push({ businessId });
+    }
     if (categorySlugs.length === 1) {
       filterAnd.push({ categorySlug: categorySlugs[0] });
     } else if (categorySlugs.length > 1) {

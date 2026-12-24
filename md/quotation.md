@@ -224,3 +224,11 @@ These were surfaced and consciously left as-is — don't "fix" them as a side ef
 - [ ] If it adds any new user-facing string, add it to **all three** `en.json`/`hi.json`/`gu.json` with real translations (not copies of the English), and re-run the key-parity check in §9.
 - [ ] If it touches pricing, update **both** `quotationPricing.ts` (app) and `quotationPricingHelpers.js` (backend) — §10.
 - [ ] Does the change apply to a saved quotation, the live "Preview PDF" (unsaved form state), or both? They're fed from different data sources (§7 is a good example of this split).
+
+## Document numbers (2026-12-25, migration `20261225000000_document_numbers`)
+
+- Quotations get `quoteCode` (`KRN-2026-Q-1`) when created, drafts included; API field `quotation_code`. Older quotations have none and show `#Q-<first 8 of id>`.
+- Converting to a booking takes the next order number (`KRN-2026-1`); the quotation keeps its `Q` number.
+- Supply lists get `listCode` (`KRN-2026-S-1` for order 1, `KRN-2026-SL-1` without an order).
+- Allocation lives in `src/utils/documentNumbers.js` (counter table `DocumentCounter`, per business/kind/year). The app mirrors the format in `src/utils/documentCode.ts`.
+- The app's quotation preview saves a new quotation *before* sharing, so the PDF carries its number.

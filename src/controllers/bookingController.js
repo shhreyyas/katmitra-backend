@@ -1,3 +1,4 @@
+const { allocateOrderCode } = require("../utils/documentNumbers");
 const prisma = require("../config/prisma");
 const { Prisma } = require("@prisma/client");
 const { successResponse, errorResponse } = require("../utils/response");
@@ -440,9 +441,9 @@ async function enrichEventSnapshotMenuImages(booking) {
 }
 
 async function generateUniqueBookingCode(tx, businessId) {
-  for (let attempt = 0; attempt < 80; attempt += 1) {
-    const n = Math.floor(Math.random() * 1000);
-    const bookingCode = `KMT-R-${String(n).padStart(3, "0")}`;
+  // Skips any number already in use, e.g. one typed in by a script.
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    const bookingCode = await allocateOrderCode(tx, businessId);
     const exists = await tx.booking.findFirst({
       where: { businessId, bookingCode },
       select: { id: true },
@@ -620,6 +621,7 @@ function serializeBookingListRow(b) {
     event_start_at: rangeStart?.toISOString?.() ?? rangeStart,
     event_end_at: rangeEnd?.toISOString?.() ?? rangeEnd,
     jamanvar_types: jamanvarTypes,
+    function_type: b.functionType ?? events.find((ev) => ev.functionType)?.functionType ?? null,
     event_count: b._count?.events ?? events.length,
     guest_count: b.guestCount,
     total_due: num(b.totalDue),
@@ -2103,12 +2105,13 @@ async function listBookings(req, res) {
               eventRangeStart: true,
               eventRangeEnd: true,
               guestCount: true,
+              functionType: true,
               totalDue: true,
               amountPaid: true,
               createdAt: true,
               /** All events (not just the next one) — small rows, needed for the meal-type list on the Orders card. */
               events: {
-                select: { eventAt: true, jamanvarType: true },
+                select: { eventAt: true, jamanvarType: true, functionType: true },
                 orderBy: { eventAt: "asc" },
               },
               _count: { select: { events: true } },
