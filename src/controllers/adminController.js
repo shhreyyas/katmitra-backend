@@ -22,12 +22,38 @@ function formatAdminCategory(row, requestedLanguage = "en") {
   };
 }
 
+/** Who opened the app today, latest first. Capped so the dashboard stays light. */
+async function listActiveToday(day, caterer) {
+  try {
+    return await prisma.userDailyActivity.findMany({
+      where: { day, user: caterer },
+      orderBy: { createdAt: "desc" },
+      take: 200,
+      select: {
+        createdAt: true,
+        user: {
+          select: {
+            id: true,
+            name: true,
+            email: true,
+            phoneNumber: true,
+            business: { select: { name: true } },
+          },
+        },
+      },
+    });
+  } catch (err) {
+    if (err.code === "P2021") return [];
+    throw err;
+  }
+}
+
 async function getTodayStats() {
   const { date, day, start } = indiaToday();
   const createdToday = { createdAt: { gte: start } };
   const caterer = { deletedAt: null, role: { not: "admin" } };
 
-  const [orders, draftOrders, quotations, newUsers, activeUsers] = await Promise.all([
+  const [orders, draftOrders, quotations, newUsers, activeUsers, activeRows] = await Promise.all([
     prisma.booking.count({ where: { ...createdToday, status: { not: "DRAFT" } } }),
     prisma.booking.count({ where: { ...createdToday, status: "DRAFT" } }),
     prisma.quotation.count({ where: createdToday }),
@@ -37,6 +63,7 @@ async function getTodayStats() {
       if (err.code === "P2021") return null;
       throw err;
     }),
+    listActiveToday(day, caterer),
   ]);
 
   return {
@@ -46,6 +73,14 @@ async function getTodayStats() {
     quotations,
     new_users: newUsers,
     active_users: activeUsers,
+    active_user_list: activeRows.map(({ createdAt, user }) => ({
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      phone: user.phoneNumber,
+      business_name: user.business?.name ?? null,
+      first_seen_at: createdAt.toISOString(),
+    })),
   };
 }
 
