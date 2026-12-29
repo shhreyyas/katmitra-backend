@@ -1,5 +1,6 @@
 const crypto = require("crypto");
 const supabase = require("../config/supabase");
+const { shrinkLogo } = require("./shrinkImage");
 
 const MAX_BYTES = 5 * 1024 * 1024; // 5MB
 const ALLOWED_MIME = new Map([
@@ -84,9 +85,13 @@ async function uploadBase64ToBucket({ bucket, base64, mime: mimeRaw, logLabel })
       code: "VALIDATION_ERROR",
     };
   }
-  mime = detected.mime;
+  let type = detected;
+  if (bucket === "business_profile_pictures") {
+    ({ buffer, ...type } = await shrinkLogo(buffer, detected));
+  }
+  mime = type.mime;
 
-  const fileName = `${crypto.randomUUID()}.${detected.ext}`;
+  const fileName = `${crypto.randomUUID()}.${type.ext}`;
 
   const { error } = await supabase.storage.from(bucket).upload(fileName, buffer, {
     contentType: mime,
